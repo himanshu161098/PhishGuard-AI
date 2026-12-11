@@ -20,6 +20,7 @@ import ipaddress
 import os
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlparse
 
 from dotenv import load_dotenv
 
@@ -69,6 +70,10 @@ RATE_LIMIT_ALLOW_MEMORY_FALLBACK = _env_bool("RATE_LIMIT_ALLOW_MEMORY_FALLBACK",
 THREAT_CACHE_REDIS_URL = _env("THREAT_CACHE_REDIS_URL", "")
 THREAT_CACHE_ALLOW_MEMORY_FALLBACK = _env_bool("THREAT_CACHE_ALLOW_MEMORY_FALLBACK", False)
 
+TRUST_PROXY_COUNT = _env_int("TRUST_PROXY_COUNT", 0)
+ADMIN_USERNAME = _env("ADMIN_USERNAME")
+ADMIN_PASSWORD_HASH = _env("ADMIN_PASSWORD_HASH")
+
 PLACEHOLDER_SECRETS = {
     "",
     "change-me-to-a-random-secret",
@@ -79,6 +84,53 @@ PLACEHOLDER_SECRETS = {
     "secret",
     "token",
 }
+
+
+LOOPBACK_REDIS_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def validate_redis_url(uri: str, env_name: str, allow_memory_fallback: bool = False) -> None:
+    """
+    Enforce TLS (`rediss://`) for non-loopback production Redis endpoints.
+    Plaintext `redis://` is permitted only for loopback hosts (`127.0.0.1`,
+    `localhost`, `::1`), and `memory://` only when explicit fallback is enabled.
+    """
+    cleaned = (uri or "").strip()
+    if not cleaned:
+        if allow_memory_fallback:
+            return
+        raise RuntimeError(
+            f"Production startup blocked: {env_name} must use rediss:// (TLS) for remote Redis "
+            "or redis:// on localhost unless memory fallback is explicitly enabled."
+        )
+
+    if cleaned == "memory://":
+        if allow_memory_fallback:
+            return
+        raise RuntimeError(
+            f"Production startup blocked: {env_name} cannot use memory:// without explicit fallback."
+        )
+
+    parsed = urlparse(cleaned)
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").strip().lower().strip("[]")
+
+    if scheme == "rediss":
+        if not host:
+            raise RuntimeError(f"Production startup blocked: {env_name} has an invalid rediss:// host.")
+        return
+
+    if scheme == "redis":
+        if host in LOOPBACK_REDIS_HOSTS:
+            return
+        raise RuntimeError(
+            f"Production startup blocked: {env_name} must use rediss:// (TLS) for non-loopback Redis hosts."
+        )
+
+    raise RuntimeError(
+        f"Production startup blocked: {env_name} uses unsupported URI scheme '{scheme or 'empty'}'; "
+        "use rediss:// (or redis:// on loopback)."
+    )
 
 
 def validate_production_config(
@@ -92,9 +144,8 @@ def validate_production_config(
     """
     Fail-fast validation for production deployments.
     Rejects missing, weak (< 24 chars), or development placeholder secrets,
-    and requires Redis for rate limiting and ThreatCache unless explicit
-    single-process fallback flags are set (multi-worker cache sharing is not
-    guaranteed in fallback mode).
+    enforces rediss:// TLS on remote Redis endpoints, and requires Redis
+    unless explicit single-process fallback flags are set.
     """
     sk = (secret_key or "").strip()
     tok = (api_auth_token or "").strip()
@@ -107,20 +158,17 @@ def validate_production_config(
         raise RuntimeError(
             "Production startup blocked: API_AUTH_TOKEN is missing, weak (<24 chars), or uses a development placeholder."
         )
-    if (rate_limit_storage_uri or "").strip() == "memory://" and not allow_memory_fallback:
-        raise RuntimeError(
-            "Production startup blocked: RATE_LIMIT_STORAGE_URI must use Redis (e.g., redis://...) "
-            "unless RATE_LIMIT_ALLOW_MEMORY_FALLBACK=true is explicitly set."
-        )
-    if (
-        not (threat_cache_redis_url or "").strip().startswith(("redis://", "rediss://"))
-        and not allow_cache_memory_fallback
-    ):
-        raise RuntimeError(
-            "Production startup blocked: THREAT_CACHE_REDIS_URL must use redis:// or rediss:// "
-            "unless THREAT_CACHE_ALLOW_MEMORY_FALLBACK=true is explicitly set "
-            "(multi-worker cache sharing is not guaranteed in fallback mode)."
-        )
+
+    validate_redis_url(
+        rate_limit_storage_uri,
+        "RATE_LIMIT_STORAGE_URI",
+        allow_memory_fallback=allow_memory_fallback,
+    )
+    validate_redis_url(
+        threat_cache_redis_url,
+        "THREAT_CACHE_REDIS_URL",
+        allow_memory_fallback=allow_cache_memory_fallback,
+    )
 
 
 # ── ML Model ─────────────────────────────────────────────────
@@ -134,6 +182,7 @@ MODEL_VERSION = _env("MODEL_VERSION", "rf-v1")
 GOOGLE_SAFE_BROWSING_API_KEY = _env("GOOGLE_SAFE_BROWSING_API_KEY")
 VIRUSTOTAL_API_KEY = _env("VIRUSTOTAL_API_KEY")
 URLHAUS_ENABLED = _env_bool("URLHAUS_ENABLED", True)
+URLHAUS_AUTH_KEY = _env("URLHAUS_AUTH_KEY")
 
 
 # ── Timeouts (seconds) ───────────────────────────────────────
@@ -172,8 +221,9 @@ def reload_settings(env_path: Optional[Path] = None, override_env: bool = True) 
     global SECRET_KEY, API_AUTH_TOKEN
     global RATE_LIMIT_DEFAULT, RATE_LIMIT_SCAN, RATE_LIMIT_STORAGE_URI, RATE_LIMIT_ALLOW_MEMORY_FALLBACK
     global THREAT_CACHE_REDIS_URL, THREAT_CACHE_ALLOW_MEMORY_FALLBACK
+    global TRUST_PROXY_COUNT, ADMIN_USERNAME, ADMIN_PASSWORD_HASH
     global MODEL_PATH, MODEL_VERSION
-    global GOOGLE_SAFE_BROWSING_API_KEY, VIRUSTOTAL_API_KEY, URLHAUS_ENABLED
+    global GOOGLE_SAFE_BROWSING_API_KEY, VIRUSTOTAL_API_KEY, URLHAUS_ENABLED, URLHAUS_AUTH_KEY
     global DNS_LOOKUP_TIMEOUT, TLS_CONNECT_TIMEOUT, RDAP_LOOKUP_TIMEOUT, TI_EXTERNAL_TIMEOUT
     global DATABASE_URL, LOG_LEVEL, LOG_FILE
     global SCAN_HISTORY_ENABLED, SCAN_HISTORY_RETENTION_DAYS
@@ -195,6 +245,9 @@ def reload_settings(env_path: Optional[Path] = None, override_env: bool = True) 
     RATE_LIMIT_ALLOW_MEMORY_FALLBACK = _env_bool("RATE_LIMIT_ALLOW_MEMORY_FALLBACK", False)
     THREAT_CACHE_REDIS_URL = _env("THREAT_CACHE_REDIS_URL", "")
     THREAT_CACHE_ALLOW_MEMORY_FALLBACK = _env_bool("THREAT_CACHE_ALLOW_MEMORY_FALLBACK", False)
+    TRUST_PROXY_COUNT = _env_int("TRUST_PROXY_COUNT", 0)
+    ADMIN_USERNAME = _env("ADMIN_USERNAME")
+    ADMIN_PASSWORD_HASH = _env("ADMIN_PASSWORD_HASH")
 
     MODEL_PATH = MODELS_DIR / _env("MODEL_PATH", "phishing_model.joblib")
     MODEL_VERSION = _env("MODEL_VERSION", "rf-v1")
@@ -202,6 +255,7 @@ def reload_settings(env_path: Optional[Path] = None, override_env: bool = True) 
     GOOGLE_SAFE_BROWSING_API_KEY = _env("GOOGLE_SAFE_BROWSING_API_KEY")
     VIRUSTOTAL_API_KEY = _env("VIRUSTOTAL_API_KEY")
     URLHAUS_ENABLED = _env_bool("URLHAUS_ENABLED", True)
+    URLHAUS_AUTH_KEY = _env("URLHAUS_AUTH_KEY")
 
     DNS_LOOKUP_TIMEOUT = _env_int("DNS_LOOKUP_TIMEOUT", 5)
     TLS_CONNECT_TIMEOUT = _env_int("TLS_CONNECT_TIMEOUT", 5)

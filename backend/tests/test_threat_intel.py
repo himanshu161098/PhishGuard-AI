@@ -114,14 +114,60 @@ class TestProviderAdapters:
 
     def test_urlhaus_malicious_match(self, monkeypatch):
         monkeypatch.setattr(ti_providers.settings, "URLHAUS_ENABLED", True)
-        with patch(
-            "services.ti_providers._safe_fetch_json",
-            return_value=({"query_status": "ok", "threat": "malware_download", "url_status": "online"}, "ok"),
-        ):
+        monkeypatch.setattr(ti_providers.settings, "URLHAUS_AUTH_KEY", "dummy-urlhaus-key")
+        captured_headers = {}
+
+        def _fake_fetch(url, method="GET", headers=None, **kwargs):
+            captured_headers.update(headers or {})
+            return ({"query_status": "ok", "threat": "malware_download", "url_status": "online"}, "ok")
+
+        with patch("services.ti_providers._safe_fetch_json", side_effect=_fake_fetch):
             res = URLhausProvider().lookup("https://evil.example/payload", "evil.example")
             assert res.status == "available"
             assert res.verdict == "malicious"
             assert res.confidence == "high"
+            assert captured_headers.get("Auth-Key") == "dummy-urlhaus-key"
+
+    def test_urlhaus_missing_key_returns_unavailable_never_safe(self, monkeypatch):
+        monkeypatch.setattr(ti_providers.settings, "URLHAUS_ENABLED", True)
+        monkeypatch.setattr(ti_providers.settings, "URLHAUS_AUTH_KEY", "")
+        prov = URLhausProvider()
+        assert prov.status_label() == "unavailable"
+        res = prov.lookup("https://example.com", "example.com")
+        assert res.status == "unavailable"
+        assert res.verdict == "unknown"
+
+    def test_urlhaus_http_401_and_clean_handling(self, monkeypatch):
+        monkeypatch.setattr(ti_providers.settings, "URLHAUS_ENABLED", True)
+        monkeypatch.setattr(ti_providers.settings, "URLHAUS_AUTH_KEY", "bad-key")
+        with patch("services.ti_providers._safe_fetch_json", return_value=(None, "http_401")):
+            res = URLhausProvider().lookup("https://example.com", "example.com")
+            assert res.status == "unavailable"
+            assert res.verdict == "unknown"
+            assert "401" in res.reason
+            assert "bad-key" not in res.reason
+
+        with patch("services.ti_providers._safe_fetch_json", return_value=({"query_status": "no_results"}, "ok")):
+            res_clean = URLhausProvider().lookup("https://example.com", "example.com")
+            assert res_clean.status == "available"
+            assert res_clean.verdict == "clean"
+
+        with patch("services.ti_providers._safe_fetch_json", return_value=({"query_status": "invalid_auth_key"}, "ok")):
+            res_inv = URLhausProvider().lookup("https://example.com", "example.com")
+            assert res_inv.status == "unavailable"
+            assert res_inv.verdict == "unknown"
+
+    def test_gsb_http_403_returns_unavailable_never_safe(self, monkeypatch):
+        monkeypatch.setattr(ti_providers.settings, "GOOGLE_SAFE_BROWSING_API_KEY", "dummy-gsb-key")
+        with patch(
+            "services.ti_providers._safe_fetch_json",
+            return_value=(None, "http_403:PERMISSION_DENIED"),
+        ):
+            res = GoogleSafeBrowsingProvider().lookup("https://example.com", "example.com")
+            assert res.status == "unavailable"
+            assert res.verdict == "unknown"
+            assert "403" in res.reason
+            assert "dummy-gsb-key" not in res.reason
 
     def test_gsb_malicious_match_when_key_present(self, monkeypatch):
         monkeypatch.setattr(ti_providers.settings, "GOOGLE_SAFE_BROWSING_API_KEY", "dummy-key")

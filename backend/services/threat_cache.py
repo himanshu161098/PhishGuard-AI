@@ -46,6 +46,7 @@ class ThreatCache:
         default_ttl_seconds: int = 3600,
         redis_url: Optional[str] = None,
         redis_client: Any = None,
+        explicit_memory_fallback: bool = False,
     ) -> None:
         self._default_ttl = default_ttl_seconds
         self._entries: dict[str, ThreatCacheEntry] = {}
@@ -53,6 +54,7 @@ class ThreatCache:
         self._redis: Any = None
         self._redis_configured = bool(redis_client is not None or (redis_url and redis_url.strip()))
         self._redis_degraded = False
+        self._explicit_memory_fallback = bool(explicit_memory_fallback)
 
         if redis_client is not None:
             try:
@@ -87,7 +89,7 @@ class ThreatCache:
         """Return 'redis', 'memory_fallback', or 'memory'."""
         if self.is_shared:
             return "redis"
-        if self._redis_configured or self._redis_degraded:
+        if self._redis_configured or self._redis_degraded or self._explicit_memory_fallback:
             return "memory_fallback"
         return "memory"
 

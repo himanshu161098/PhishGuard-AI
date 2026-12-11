@@ -12,9 +12,11 @@ Provides:
 from __future__ import annotations
 
 import hmac
+import secrets
 from functools import wraps
 
-from flask import Blueprint, Response, current_app, jsonify, request, session
+from flask import Blueprint, Response, current_app, jsonify, make_response, request, session
+from werkzeug.security import check_password_hash
 
 from api.schemas import (
     ErrorResponse,
@@ -28,20 +30,41 @@ from services.investigation import export_report_markdown
 api_v1 = Blueprint("api_v1", __name__, url_prefix="/api/v1")
 
 
+STATE_CHANGING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def _is_valid_csrf() -> bool:
+    expected_csrf = str(session.get("csrf_token") or "")
+    provided_csrf = str(request.headers.get("X-CSRF-Token") or "")
+    return bool(expected_csrf and provided_csrf and hmac.compare_digest(provided_csrf, expected_csrf))
+
+
 def require_auth(fn):
-    """Require valid ``Authorization: Bearer <token>`` header."""
+    """Require valid Bearer token or authenticated dashboard session with CSRF protection."""
 
     @wraps(fn)
     def wrapper(*args, **kwargs):
-        if (
-            session.get("dashboard_authenticated") is True
-            and str(current_app.config.get("FLASK_ENV", "development")).lower() != "production"
-            and not request.headers.get("Authorization")
-        ):
-            return fn(*args, **kwargs)
+        auth_header = request.headers.get("Authorization", "")
+        is_production = str(current_app.config.get("FLASK_ENV", "development")).lower() == "production"
+
+        if not auth_header:
+            cookie_authed = (
+                session.get("admin_authenticated") is True
+                if is_production
+                else (session.get("admin_authenticated") is True or session.get("dashboard_authenticated") is True)
+            )
+            if cookie_authed:
+                if request.method in STATE_CHANGING_METHODS and (is_production or session.get("csrf_token")):
+                    if not _is_valid_csrf():
+                        err = ErrorResponse(
+                            error="csrf_error",
+                            message="Missing or invalid CSRF token.",
+                            status_code=403,
+                        )
+                        return jsonify(err.to_dict()), 403
+                return fn(*args, **kwargs)
 
         expected = current_app.config.get("API_AUTH_TOKEN", "")
-        auth_header = request.headers.get("Authorization", "")
         if not auth_header.startswith("Bearer "):
             err = ErrorResponse(
                 error="unauthorized",
@@ -62,6 +85,96 @@ def require_auth(fn):
         return fn(*args, **kwargs)
 
     return wrapper
+
+
+@api_v1.route("/auth/status", methods=["GET"])
+def auth_status():
+    """Return authentication mode, CSRF token, and session status without secrets."""
+    is_production = str(current_app.config.get("FLASK_ENV", "development")).lower() == "production"
+    admin_user = str(current_app.config.get("ADMIN_USERNAME") or "").strip()
+    admin_hash = str(current_app.config.get("ADMIN_PASSWORD_HASH") or "").strip()
+    login_configured = bool(admin_user and admin_hash.startswith(("scrypt:", "pbkdf2:")))
+
+    if not session.get("csrf_token"):
+        session["csrf_token"] = secrets.token_urlsafe(32)
+
+    authenticated = (
+        session.get("admin_authenticated") is True
+        if is_production
+        else (session.get("admin_authenticated") is True or session.get("dashboard_authenticated") is True)
+    )
+    payload = {
+        "authenticated": authenticated,
+        "mode": "admin_login" if is_production else "local_dev",
+        "login_configured": login_configured,
+        "csrf_token": session["csrf_token"],
+    }
+    if authenticated and session.get("admin_username"):
+        payload["username"] = session.get("admin_username")
+    return jsonify(payload), 200
+
+
+@api_v1.route("/auth/login", methods=["POST"])
+def admin_login():
+    """Authenticate an administrator using server-side password hash verification."""
+    if not _is_valid_csrf():
+        return jsonify(ErrorResponse("csrf_error", "Missing or invalid CSRF token.", 403).to_dict()), 403
+
+    expected_user = str(current_app.config.get("ADMIN_USERNAME") or "").strip()
+    expected_hash = str(current_app.config.get("ADMIN_PASSWORD_HASH") or "").strip()
+    if not expected_user or not expected_hash.startswith(("scrypt:", "pbkdf2:")):
+        return jsonify(
+            ErrorResponse(
+                "service_unavailable",
+                "Admin login is not configured on this server.",
+                503,
+            ).to_dict()
+        ), 503
+
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify(ErrorResponse("validation_error", "Invalid login payload.", 400).to_dict()), 400
+
+    username = str(body.get("username") or "").strip()
+    password = str(body.get("password") or "")
+    if not username or not password:
+        return jsonify(ErrorResponse("validation_error", "Username and password are required.", 400).to_dict()), 400
+
+    user_ok = hmac.compare_digest(username, expected_user)
+    pass_ok = check_password_hash(expected_hash, password)
+    if not (user_ok and pass_ok):
+        return jsonify(ErrorResponse("unauthorized", "Invalid username or password.", 401).to_dict()), 401
+
+    session.clear()
+    session["admin_authenticated"] = True
+    session["admin_username"] = expected_user
+    session["csrf_token"] = secrets.token_urlsafe(32)
+    session.permanent = True
+
+    return jsonify(
+        {
+            "authenticated": True,
+            "username": expected_user,
+            "csrf_token": session["csrf_token"],
+        }
+    ), 200
+
+
+@api_v1.route("/auth/logout", methods=["POST"])
+def admin_logout():
+    """Invalidate the active dashboard session cookie."""
+    was_authed = session.get("admin_authenticated") is True or session.get("dashboard_authenticated") is True
+    if was_authed and not _is_valid_csrf():
+        return jsonify(ErrorResponse("csrf_error", "Missing or invalid CSRF token.", 403).to_dict()), 403
+
+    session.clear()
+    new_csrf = secrets.token_urlsafe(32)
+    session["csrf_token"] = new_csrf
+    resp = make_response(
+        jsonify({"authenticated": False, "csrf_token": new_csrf, "message": "Logged out."}),
+        200,
+    )
+    return resp
 
 
 @api_v1.route("/session", methods=["POST"])
@@ -89,7 +202,9 @@ def bootstrap_local_session():
         return jsonify(err.to_dict()), 403
 
     session["dashboard_authenticated"] = True
-    return jsonify({"authenticated": True}), 200
+    if not session.get("csrf_token"):
+        session["csrf_token"] = secrets.token_urlsafe(32)
+    return jsonify({"authenticated": True, "csrf_token": session["csrf_token"]}), 200
 
 
 @api_v1.route("/health", methods=["GET"])
@@ -103,6 +218,7 @@ def health():
 
     cache_mode = threat_cache.cache_mode if threat_cache is not None else "unavailable"
     is_shared = bool(threat_cache.is_shared) if threat_cache is not None else False
+    is_production = str(current_app.config.get("FLASK_ENV", "development")).lower() == "production"
 
     ti_status = (
         inv_service.provider_statuses()
@@ -111,7 +227,12 @@ def health():
     )
     ti_status["local_threat_cache"] = cache_mode
 
-    overall_healthy = model_loaded and cache_mode != "memory_fallback" and cache_mode != "unavailable"
+    cache_healthy = (
+        (cache_mode == "redis" and is_shared)
+        if is_production
+        else (cache_mode not in ("memory_fallback", "unavailable"))
+    )
+    overall_healthy = model_loaded and cache_healthy
     resp = HealthResponse(
         status="healthy" if overall_healthy else "degraded",
         model_loaded=model_loaded,

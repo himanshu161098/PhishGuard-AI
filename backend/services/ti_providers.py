@@ -101,8 +101,22 @@ def _safe_fetch_json(
 
         if resp.status_code >= 400:
             code = resp.status_code
+            detail = ""
+            if code in (401, 403):
+                try:
+                    raw = resp.raw.read(4096, decode_content=True) if hasattr(resp, "raw") else b""
+                    if raw:
+                        import json
+
+                        err_obj = json.loads(raw.decode("utf-8", errors="ignore")).get("error", {})
+                        if isinstance(err_obj, dict):
+                            st = str(err_obj.get("status", "")).strip()
+                            if st and len(st) <= 40 and st.replace("_", "").isalnum():
+                                detail = f":{st}"
+                except Exception:
+                    detail = ""
             resp.close()
-            return None, f"http_{code}"
+            return None, f"http_{code}{detail}"
 
         # Enforce max response bytes
         chunks: list[bytes] = []
@@ -404,13 +418,20 @@ class RDAPProvider(ThreatIntelProvider):
 
 
 class URLhausProvider(ThreatIntelProvider):
-    """Queries abuse.ch URLhaus API for known malware/phishing URLs."""
+    """Queries abuse.ch URLhaus API v1 for known malware/phishing URLs."""
 
     name = "urlhaus"
 
     @property
     def is_configured(self) -> bool:
-        return bool(settings.URLHAUS_ENABLED)
+        return bool(settings.URLHAUS_ENABLED and settings.URLHAUS_AUTH_KEY)
+
+    def status_label(self) -> str:
+        if not settings.URLHAUS_ENABLED:
+            return "disabled"
+        if not settings.URLHAUS_AUTH_KEY:
+            return "unavailable"
+        return "available"
 
     def lookup(
         self,
@@ -418,7 +439,7 @@ class URLhausProvider(ThreatIntelProvider):
         domain: str,
         destination_ip: Optional[str] = None,
     ) -> ProviderResult:
-        if not self.is_configured:
+        if not settings.URLHAUS_ENABLED:
             return ProviderResult(
                 provider=self.name,
                 status="disabled",
@@ -427,13 +448,32 @@ class URLhausProvider(ThreatIntelProvider):
                 reason="URLhaus provider is disabled in configuration.",
             )
 
+        auth_key = (settings.URLHAUS_AUTH_KEY or "").strip()
+        if not auth_key:
+            return ProviderResult(
+                provider=self.name,
+                status="unavailable",
+                verdict="unknown",
+                confidence="none",
+                reason="URLHAUS_AUTH_KEY not configured on backend.",
+            )
+
         data, status = _safe_fetch_json(
             "https://urlhaus-api.abuse.ch/v1/url/",
             method="POST",
+            headers={"Auth-Key": auth_key},
             form_data={"url": url},
             timeout=settings.TI_EXTERNAL_TIMEOUT,
         )
         if data is None:
+            if status.startswith("http_401"):
+                return ProviderResult(
+                    provider=self.name,
+                    status="unavailable",
+                    verdict="unknown",
+                    confidence="none",
+                    reason="URLhaus authentication failed (http_401 — verify URLHAUS_AUTH_KEY).",
+                )
             return ProviderResult(
                 provider=self.name,
                 status="timeout" if status == "timeout" else "unavailable",
@@ -452,12 +492,20 @@ class URLhausProvider(ThreatIntelProvider):
                 data={"threat": data.get("threat"), "url_status": data.get("url_status")},
                 reason=f"URLhaus match: {data.get('threat', 'malicious URL')}",
             )
+        if qstatus in ("no_results", "not_found"):
+            return ProviderResult(
+                provider=self.name,
+                status="available",
+                verdict="clean",
+                confidence="medium",
+                reason="No match in URLhaus.",
+            )
         return ProviderResult(
             provider=self.name,
-            status="available",
-            verdict="clean",
-            confidence="medium",
-            reason="No match in URLhaus.",
+            status="unavailable",
+            verdict="unknown",
+            confidence="none",
+            reason=f"URLhaus returned non-verdict status ({qstatus or 'unknown'}).",
         )
 
 
@@ -504,6 +552,17 @@ class GoogleSafeBrowsingProvider(ThreatIntelProvider):
             timeout=settings.TI_EXTERNAL_TIMEOUT,
         )
         if data is None:
+            if status.startswith("http_403"):
+                return ProviderResult(
+                    provider=self.name,
+                    status="unavailable",
+                    verdict="unknown",
+                    confidence="none",
+                    reason=(
+                        f"Google Safe Browsing permission denied ({status} — verify Safe Browsing API "
+                        "enablement and key restrictions)."
+                    ),
+                )
             return ProviderResult(
                 provider=self.name,
                 status="timeout" if status == "timeout" else "unavailable",

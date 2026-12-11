@@ -5,6 +5,7 @@ PhishGuard AI — Flask Application Factory
 
 from __future__ import annotations
 
+from datetime import timedelta
 import logging
 import os
 from pathlib import Path
@@ -18,6 +19,7 @@ from flask import Flask, jsonify, send_from_directory, session
 from flask_cors import CORS
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from api.routes import api_v1
 from api.schemas import ErrorResponse
@@ -57,6 +59,14 @@ def create_app(test_config: Optional[dict[str, Any]] = None) -> Flask:
         if "THREAT_CACHE_ALLOW_MEMORY_FALLBACK" in os.environ
         else settings.THREAT_CACHE_ALLOW_MEMORY_FALLBACK
     )
+    app.config["TRUST_PROXY_COUNT"] = (
+        int(os.environ["TRUST_PROXY_COUNT"])
+        if "TRUST_PROXY_COUNT" in os.environ
+        else None
+    )
+    app.config["ADMIN_USERNAME"] = os.environ.get("ADMIN_USERNAME", settings.ADMIN_USERNAME)
+    app.config["ADMIN_PASSWORD_HASH"] = os.environ.get("ADMIN_PASSWORD_HASH", settings.ADMIN_PASSWORD_HASH)
+    app.config["RATE_LIMIT_LOGIN"] = os.environ.get("RATE_LIMIT_LOGIN", "5/minute")
     app.config["MODEL_PATH"] = str(settings.MODELS_DIR / "phishing_rf_9_live.joblib")
     app.config["HISTORY_DB_PATH"] = str(settings.BASE_DIR / "phishguard.db")
     app.config["SCAN_HISTORY_ENABLED"] = settings.SCAN_HISTORY_ENABLED
@@ -66,7 +76,29 @@ def create_app(test_config: Optional[dict[str, Any]] = None) -> Flask:
     if test_config:
         app.config.update(test_config)
 
-    if str(app.config.get("FLASK_ENV", "development")).lower() == "production":
+    is_production = str(app.config.get("FLASK_ENV", "development")).lower() == "production"
+    app.config["SESSION_COOKIE_SECURE"] = is_production
+    app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=8)
+
+    if app.config.get("TRUST_PROXY_COUNT") is None:
+        trust_proxy = 1 if is_production else 0
+    else:
+        try:
+            trust_proxy = max(0, min(2, int(app.config["TRUST_PROXY_COUNT"])))
+        except (TypeError, ValueError):
+            trust_proxy = 0
+    app.config["TRUST_PROXY_COUNT"] = trust_proxy
+
+    if trust_proxy > 0:
+        app.wsgi_app = ProxyFix(
+            app.wsgi_app,
+            x_for=trust_proxy,
+            x_proto=trust_proxy,
+            x_host=trust_proxy,
+            x_prefix=0,
+        )
+
+    if is_production:
         settings.validate_production_config(
             secret_key=str(app.config.get("SECRET_KEY", "")),
             api_auth_token=str(app.config.get("API_AUTH_TOKEN", "")),
@@ -104,7 +136,12 @@ def create_app(test_config: Optional[dict[str, Any]] = None) -> Flask:
     except (FileNotFoundError, ValueError, RuntimeError, ImportError, OSError) as exc:
         logging.warning("ML model could not be loaded: %s", exc)
 
-    threat_cache = ThreatCache(redis_url=app.config.get("THREAT_CACHE_REDIS_URL"))
+    redis_url = str(app.config.get("THREAT_CACHE_REDIS_URL") or "").strip()
+    allow_cache_fallback = bool(app.config.get("THREAT_CACHE_ALLOW_MEMORY_FALLBACK", False))
+    threat_cache = ThreatCache(
+        redis_url=redis_url,
+        explicit_memory_fallback=(is_production and not redis_url and allow_cache_fallback),
+    )
     history_store = HistoryStore(
         db_path=app.config["HISTORY_DB_PATH"],
         enabled=app.config["SCAN_HISTORY_ENABLED"],
@@ -125,10 +162,13 @@ def create_app(test_config: Optional[dict[str, Any]] = None) -> Flask:
 
     app.register_blueprint(api_v1)
 
-    # Apply stricter rate limit specifically to /api/v1/scan
+    # Apply stricter rate limit specifically to /api/v1/scan and /api/v1/auth/login
     app.view_functions["api_v1.scan_url"] = limiter.limit(
         app.config["RATE_LIMIT_SCAN"]
     )(app.view_functions["api_v1.scan_url"])
+    app.view_functions["api_v1.admin_login"] = limiter.limit(
+        app.config["RATE_LIMIT_LOGIN"]
+    )(app.view_functions["api_v1.admin_login"])
 
     # Serve Web Dashboard static files (Phase 5)
     dashboard_dir = settings.PROJECT_ROOT / "dashboard"

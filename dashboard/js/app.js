@@ -42,6 +42,8 @@ const state = {
   healthData: null,
   autoRefreshTimer: null,
   sessionAuthenticated: false,
+  csrfToken: "",
+  authMode: "local_dev",
   prefs: { ...DEFAULT_PREFS },
 };
 
@@ -66,15 +68,130 @@ function hideGlobalAlert() {
   document.getElementById("globalAlert").classList.add("hidden");
 }
 
-async function ensureLocalSession() {
+function showLoginModal(notice = "") {
+  const overlay = document.getElementById("loginOverlay");
+  const errEl = document.getElementById("loginErrorMsg");
+  if (notice) {
+    errEl.textContent = notice;
+    errEl.classList.remove("hidden");
+  } else {
+    errEl.classList.add("hidden");
+  }
+  if (overlay) overlay.classList.remove("hidden");
+}
+
+function hideLoginModal() {
+  const overlay = document.getElementById("loginOverlay");
+  const errEl = document.getElementById("loginErrorMsg");
+  if (errEl) errEl.classList.add("hidden");
+  if (overlay) overlay.classList.add("hidden");
+}
+
+async function handleAdminLogin(e) {
+  if (e) e.preventDefault();
+  const errEl = document.getElementById("loginErrorMsg");
+  const username = document.getElementById("loginUsername").value.trim();
+  const password = document.getElementById("loginPassword").value;
+  if (!username || !password) {
+    errEl.textContent = "Username and password are required.";
+    errEl.classList.remove("hidden");
+    return;
+  }
+  errEl.classList.add("hidden");
+  if (!state.csrfToken) {
+    await ensureLocalSession(false);
+  }
+  const btn = document.getElementById("loginSubmitBtn");
+  btn.disabled = true;
   try {
-    const resp = await fetch(`${API_BASE}/api/v1/session`, {
+    const resp = await fetch(`${API_BASE}/api/v1/auth/login`, {
       method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(state.csrfToken ? { "X-CSRF-Token": state.csrfToken } : {}),
+      },
+      credentials: "include",
+      body: JSON.stringify({ username, password }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      errEl.textContent = data?.message || `Sign in failed (HTTP ${resp.status}).`;
+      errEl.classList.remove("hidden");
+      return;
+    }
+    state.sessionAuthenticated = true;
+    state.csrfToken = data.csrf_token || state.csrfToken;
+    document.getElementById("loginPassword").value = "";
+    hideLoginModal();
+    hideGlobalAlert();
+    await loadHistory();
+  } catch {
+    errEl.textContent = "Network error while signing in.";
+    errEl.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function logoutSession() {
+  try {
+    const resp = await fetch(`${API_BASE}/api/v1/auth/logout`, {
+      method: "POST",
+      headers: state.csrfToken ? { "X-CSRF-Token": state.csrfToken } : {},
       credentials: "include",
     });
-    if (resp.ok) {
-      state.sessionAuthenticated = true;
-      return true;
+    const data = await resp.json().catch(() => ({}));
+    state.csrfToken = data.csrf_token || "";
+  } catch {
+    // Clear client state even if backend is offline
+  }
+  state.sessionAuthenticated = false;
+  sessionStorage.removeItem(LAST_SCAN_KEY);
+  sessionStorage.removeItem(LAST_INV_KEY);
+  state.historyEntries = [];
+  state.historyTotal = 0;
+  renderOverviewStats();
+  renderHistoryTable();
+  if (state.authMode === "admin_login") {
+    showLoginModal("You have signed out. Please sign in again.");
+  } else {
+    showGlobalAlert("Signed out of current session.");
+  }
+}
+
+async function ensureLocalSession(autoOpenLogin = true) {
+  try {
+    const stResp = await fetch(`${API_BASE}/api/v1/auth/status`, {
+      credentials: "include",
+    });
+    if (stResp.ok) {
+      const stData = await stResp.json();
+      state.csrfToken = stData.csrf_token || state.csrfToken;
+      state.authMode = stData.mode || "local_dev";
+      if (stData.authenticated) {
+        state.sessionAuthenticated = true;
+        hideLoginModal();
+        return true;
+      }
+      if (state.authMode === "local_dev") {
+        const resp = await fetch(`${API_BASE}/api/v1/session`, {
+          method: "POST",
+          headers: state.csrfToken ? { "X-CSRF-Token": state.csrfToken } : {},
+          credentials: "include",
+        });
+        if (resp.ok) {
+          const sData = await resp.json().catch(() => ({}));
+          if (sData.csrf_token) state.csrfToken = sData.csrf_token;
+          state.sessionAuthenticated = true;
+          hideLoginModal();
+          return true;
+        }
+      } else if (autoOpenLogin) {
+        const msg = stData.login_configured
+          ? ""
+          : "Server admin credentials are not configured yet (set ADMIN_USERNAME and ADMIN_PASSWORD_HASH on the backend).";
+        showLoginModal(msg);
+      }
     }
   } catch {
     // Backend unreachable
@@ -83,15 +200,19 @@ async function ensureLocalSession() {
 }
 
 async function apiFetch(path, options = {}, _retried = false) {
+  const method = (options.method || "GET").toUpperCase();
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+  if (state.csrfToken && ["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+    headers["X-CSRF-Token"] = state.csrfToken;
+  }
 
   const resp = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers,
     credentials: "include",
   });
-  if (resp.status === 401 && !_retried && path !== "/api/v1/session") {
-    const bootstrapped = await ensureLocalSession();
+  if ((resp.status === 401 || resp.status === 403) && !_retried && path !== "/api/v1/session" && path !== "/api/v1/auth/login") {
+    const bootstrapped = await ensureLocalSession(true);
     if (bootstrapped) {
       return apiFetch(path, options, true);
     }
@@ -101,7 +222,11 @@ async function apiFetch(path, options = {}, _retried = false) {
 
   if (resp.status === 401) {
     state.sessionAuthenticated = false;
-    showGlobalAlert("Session could not be authenticated. Please check backend connection.");
+    if (state.authMode === "admin_login") {
+      showLoginModal(data?.message || "Authentication required.");
+    } else {
+      showGlobalAlert("Session could not be authenticated. Please check backend connection.");
+    }
   } else if (resp.ok && path !== "/api/v1/health") {
     state.sessionAuthenticated = true;
     hideGlobalAlert();
@@ -862,12 +987,13 @@ document.addEventListener("DOMContentLoaded", () => {
         switchSection("settings");
         switchSettingsTab("user-settings");
       } else if (action === "signout") {
-        sessionStorage.removeItem(LAST_SCAN_KEY);
-        sessionStorage.removeItem(LAST_INV_KEY);
-        showGlobalAlert("Signed out of current session.");
+        logoutSession();
       }
     });
   });
+
+  document.getElementById("loginForm").addEventListener("submit", handleAdminLogin);
+  document.getElementById("loginSubmitBtn").addEventListener("click", handleAdminLogin);
 
   ["prefDefaultSection", "prefVisualEffects", "prefShowEvidence", "prefConfirmClear", "prefSaveHistory"].forEach((id) => {
     document.getElementById(id).addEventListener("change", savePreferences);
