@@ -1,0 +1,8 @@
+# PhishGuard AI — Phase 10A.1 Security Findings
+**Review Date:** December 10, 2026
+
+| Finding ID | Severity | Exact File & Function | Evidence | Impact | Recommended Action | Blocks Production / Store Release? |
+|---|---|---|---|---|---|---|
+| **REV-10A1-01** | **Medium** | `backend/config/settings.py` (`validate_production_config`) | `threat_cache_redis_url` accepts both unencrypted `redis://` and TLS `rediss://`; `rate_limit_storage_uri` only checks `== "memory://"`. | Remote Redis traffic in production could use unencrypted `redis://` (exposing cached threat domains and Redis passwords on the network). | Require `rediss://` for non-loopback Redis hosts in production (or an explicit `REDIS_ALLOW_INSECURE_LOCAL` / TLS flag). | **Yes (Remote Redis Prod)** |
+| **REV-10A1-02** | **Low** | `backend/api/routes.py` (`health`) | `overall_healthy` checks `cache_mode != "memory_fallback"`, so explicit `THREAT_CACHE_ALLOW_MEMORY_FALLBACK=true` with blank URL reports `status="healthy"` with `is_shared=False`. | Acceptable for single-worker fallback (`is_shared=False` is still exposed), but operators must monitor `is_shared`. | Document monitoring `is_shared` in multi-worker health checks. | No |
+| **REV-10A1-03** | **Low** | `backend/tests/integration/test_redis_multiprocess.py` (`test_real_redis_multiprocess_sharing_and_ttl`) | Verifies cross-process write/read and TTL expiration on live Redis, but does not automate mid-test Redis restart/recovery. | Live connection drop recovery is verified only with `FakeRedis` (`test_threat_cache_redis.py`), not against a real Redis restart. | Add a staging test case or manual runbook step verifying recovery after Redis restart. | No (Staging QA) |

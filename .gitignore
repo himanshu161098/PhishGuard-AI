@@ -1,0 +1,102 @@
+# ============================================================
+# PhishGuard AI — .gitignore
+# ============================================================
+
+# ----- Python -----
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+*.egg
+dist/
+build/
+*.whl
+.eggs/
+*.spec
+
+# ----- Virtual environments -----
+venv/
+.venv/
+env/
+ENV/
+
+# ----- IDE / Editor -----
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ----- Environment & Secrets -----
+.env
+.env.*
+!.env.example
+*.env.local
+*.env.production
+.envrc
+*credentials*.json
+*.bak
+*.cred
+
+# ----- ML Models & Data -----
+backend/data/*.arff
+backend/data/*.csv
+backend/models/*.joblib
+backend/models/*.pkl
+backend/reports/*.json
+backend/reports/*.png
+backend/reports/*.html
+
+# ----- Node / Browser Extension -----
+node_modules/
+package-lock.json
+
+# ----- Desktop builds -----
+desktop/build/
+desktop/dist/
+desktop/windows/build/
+desktop/windows/dist/
+desktop/*.spec
+desktop/windows/*.spec
+
+# ----- Android -----
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/keystore.properties
+keystore.properties
+desktop/config.json
+android/*.apk
+android/app/*.apk
+*.jks
+*.keystore
+
+# ----- iOS -----
+ios/build/
+ios/DerivedData/
+ios/*.xcworkspace/xcuserdata/
+ios/Pods/
+
+# ----- Certificates & Private Keys -----
+*.pem
+*.key
+*.p12
+*.pfx
+
+# ----- Databases & Archives -----
+*.db
+*.sqlite
+*.sqlite3
+*.zip
+
+# ----- Logs & Temp -----
+*.log
+*.tmp
+*.bak
+.pytest_cache/
+htmlcov/
+.coverage

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>PhishGuard AI — Extension Popup</title>
+  <link rel="stylesheet" href="../styles/extension.css" />
+</head>
+<body class="popup-body">
+  <header class="header-bar">
+    <div class="brand-row">
+      <img src="../icons/icon48.png" alt="PhishGuard AI" class="brand-logo" />
+      <div>
+        <div class="brand-name">PhishGuard AI</div>
+        <div class="brand-tag">Browser Protection</div>
+      </div>
+    </div>
+    <div class="btn-row">
+      <button id="pauseToggleBtn" class="btn btn-outline btn-sm" type="button">Pause</button>
+      <button id="openSettingsBtn" class="btn btn-outline btn-sm" type="button">Settings</button>
+    </div>
+  </header>
+
+  <!-- First-Run Privacy Consent Screen -->
+  <section id="consentScreen" class="card hidden" aria-label="Privacy Consent">
+    <div style="font-weight: 700; color: #67e8f9; margin-bottom: 6px;">
+      First-Run Privacy Consent Required
+    </div>
+    <p class="small muted" style="margin: 0 0 8px;">
+      Before automatic or manual scanning begins, please review how URLs are processed:
+    </p>
+    <ul class="small muted" style="margin: 0 0 10px; padding-left: 16px;">
+      <li>Visited URLs may be sent to your configured PhishGuard AI backend.</li>
+      <li>The backend may query configured Threat Intelligence providers with the URL or domain.</li>
+      <li>You can pause protection or revoke consent at any time in Settings.</li>
+    </ul>
+    <div class="btn-row">
+      <button id="acceptConsentBtn" class="btn btn-cyan btn-full" type="button">Accept &amp; Enable Scanning</button>
+    </div>
+  </section>
+
+  <!-- Main Popup View -->
+  <section id="mainPopupView">
+    <div class="card">
+      <div class="muted small">Current Website / Domain</div>
+      <div id="currentDomain" class="domain-box">Inspecting tab...</div>
+    </div>
+
+    <button id="scanBtn" class="btn btn-cyan btn-full" type="button" style="margin-bottom: 10px;">
+      Scan Current Website
+    </button>
+
+    <div id="statusCard" class="card status-card state-unavailable">
+      <div class="kv-row">
+        <span class="muted">Detection Status</span>
+        <span id="statusBadge" class="badge badge-unavailable">Not Scanned</span>
+      </div>
+      <p id="statusMessage" class="small" style="margin: 6px 0 4px;">
+        Click "Scan Current Website" to check this URL with the PhishGuard AI backend.
+      </p>
+      <div id="reasonLine" class="muted small mono hidden"></div>
+    </div>
+
+    <div class="card">
+      <div class="kv-row">
+        <span class="muted">Backend &amp; TI Status</span>
+        <span id="backendStatusText" class="small">Checking...</span>
+      </div>
+      <div class="kv-row">
+        <span class="muted">Last Scan</span>
+        <span id="lastScanTime" class="small">—</span>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button id="openDashboardBtn" class="btn btn-outline btn-sm" style="flex: 1;" type="button">
+        Open Dashboard
+      </button>
+    </div>
+  </section>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

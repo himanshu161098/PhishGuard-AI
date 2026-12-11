@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "PhishGuard AI for Safari",
+  "version": "1.0.0",
+  "description": "Safari Web Extension for PhishGuard AI. Communicates via native app handler so API tokens remain in iOS Keychain.",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "PhishGuard AI"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "permissions": [
+    "activeTab",
+    "declarativeNetRequest",
+    "storage",
+    "nativeMessaging"
+  ]
+}

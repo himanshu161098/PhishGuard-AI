@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Potential Phishing Website Blocked — PhishGuard AI</title>
+  <link rel="stylesheet" href="../styles/extension.css" />
+</head>
+<body class="page-body">
+  <main class="panel danger-panel">
+    <div class="header-bar">
+      <div class="brand-row">
+        <img src="../icons/icon48.png" alt="PhishGuard AI" class="brand-logo" />
+        <div>
+          <div class="brand-name">PhishGuard AI Security Warning</div>
+          <div class="brand-tag">Navigation Blocked</div>
+        </div>
+      </div>
+      <span class="badge badge-malicious">Phishing / Malicious</span>
+    </div>
+
+    <h1 style="margin: 0 0 8px; font-size: 20px; color: #fca5a5;">
+      Potential Phishing Website Blocked
+    </h1>
+    <p class="muted" style="margin-top: 0;">
+      PhishGuard AI prevented navigation to this destination based on confirmed threat indicators.
+    </p>
+
+    <div class="warning-box">
+      <div class="kv-row">
+        <span class="muted">Domain Name</span>
+        <strong id="blockedDomain" class="mono">—</strong>
+      </div>
+      <div class="kv-row">
+        <span class="muted">Detection Source</span>
+        <span id="blockedSource" class="small">—</span>
+      </div>
+      <div class="kv-row">
+        <span class="muted">Reason / Threat Match</span>
+        <span id="blockedReason" class="small">—</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <strong>Recommended Safe Action</strong>
+      <p class="small muted" style="margin: 6px 0 0;">
+        Do not enter passwords, OTPs, or payment details on this site. Click <strong>Return to Safety</strong> to leave this destination immediately.
+      </p>
+    </div>
+
+    <div class="btn-row" style="margin-top: 16px;">
+      <button id="returnSafetyBtn" class="btn btn-primary" type="button">Return to Safety</button>
+      <button id="openDashboardBtn" class="btn btn-outline" type="button">Open PhishGuard Dashboard</button>
+    </div>
+  </main>
+
+  <script src="blocked.js"></script>
+</body>
+</html>

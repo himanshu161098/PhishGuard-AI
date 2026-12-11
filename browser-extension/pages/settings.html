@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhishGuard AI — Extension Settings</title>
+  <link rel="stylesheet" href="../styles/extension.css" />
+</head>
+<body class="page-body">
+  <main class="panel">
+    <div class="header-bar">
+      <div class="brand-row">
+        <img src="../icons/icon48.png" alt="PhishGuard AI" class="brand-logo" />
+        <div>
+          <div class="brand-name">PhishGuard AI Settings</div>
+          <div class="brand-tag">Chrome &amp; Edge Extension Preferences</div>
+        </div>
+      </div>
+      <span id="connBadge" class="badge badge-unavailable">Checking...</span>
+    </div>
+
+    <div class="card">
+      <div class="toggle-item">
+        <div>
+          <label for="protectionToggle"><strong>Enable Extension Protection</strong></label>
+          <div class="muted small">Pause or resume scanning and DNR threat blocking</div>
+        </div>
+        <input id="protectionToggle" type="checkbox" aria-label="Enable Extension Protection" checked />
+      </div>
+      <div class="toggle-item">
+        <div>
+          <label for="autoScanToggle"><strong>Automatic Tab Scanning</strong></label>
+          <div class="muted small">Scan newly loaded public pages automatically (requires privacy consent)</div>
+        </div>
+        <input id="autoScanToggle" type="checkbox" aria-label="Automatic Tab Scanning" checked />
+      </div>
+      <div class="toggle-item" style="border-bottom: none;">
+        <div>
+          <label for="notificationsToggle"><strong>Threat Notifications</strong></label>
+          <div class="muted small">Show browser alert when a malicious site is blocked</div>
+        </div>
+        <input id="notificationsToggle" type="checkbox" aria-label="Enable Threat Notifications" checked />
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="form-field">
+        <label for="backendUrlInput">Backend URL (HTTPS required for remote; HTTP allowed for localhost only)</label>
+        <input id="backendUrlInput" type="url" class="text-input" value="http://127.0.0.1:5000" />
+      </div>
+      <div class="form-field">
+        <label for="apiTokenInput">API Authentication Token (stored in <code>chrome.storage.local</code> — browser local storage, not encrypted OS vault)</label>
+        <input id="apiTokenInput" type="password" class="text-input" placeholder="Paste API_AUTH_TOKEN from .env" />
+      </div>
+      <div class="btn-row">
+        <button id="saveSettingsBtn" class="btn btn-primary btn-sm" type="button">Save Settings</button>
+        <button id="testConnBtn" class="btn btn-outline btn-sm" type="button">Test Connection</button>
+        <button id="syncRulesBtn" class="btn btn-outline btn-sm" type="button">Sync Threat Rules</button>
+      </div>
+      <div id="settingsStatus" class="small muted" style="margin-top: 8px;"></div>
+    </div>
+
+    <div class="card">
+      <div class="kv-row" style="margin-bottom: 6px;">
+        <strong>Privacy Consent &amp; Data Handling</strong>
+        <span id="consentBadge" class="badge badge-unavailable">Not Accepted</span>
+      </div>
+      <p class="small muted" style="margin: 0 0 10px;">
+        When consent is active, scanned URLs are sent to your configured PhishGuard AI backend and may be checked against configured Threat Intelligence providers. No passwords, form contents, keystrokes, or unrelated history are collected.
+      </p>
+      <div class="btn-row">
+        <button id="grantConsentBtn" class="btn btn-cyan btn-sm" type="button">Accept Consent</button>
+        <button id="revokeConsentBtn" class="btn btn-outline btn-sm" type="button">Revoke Consent</button>
+        <button id="clearDataBtn" class="btn btn-danger btn-sm" type="button">Clear All Settings &amp; Data</button>
+      </div>
+    </div>
+  </main>
+
+  <script type="module" src="settings.js"></script>
+</body>
+</html>

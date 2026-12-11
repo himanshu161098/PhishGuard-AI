@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhishGuard AI — Security Operations Dashboard</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Mobile Backdrop -->
+    <div id="sidebarBackdrop" class="sidebar-backdrop" aria-hidden="true"></div>
+
+    <!-- Sidebar Navigation -->
+    <aside id="sidebar" class="sidebar" aria-label="Primary Navigation">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">PhishGuard AI</div>
+          <div class="brand-sub">Threat Protection</div>
+        </div>
+        <button id="closeSidebarBtn" class="icon-btn mobile-only" aria-label="Close navigation">&times;</button>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-section="overview">
+          <span class="nav-dot"></span> Overview
+        </button>
+        <button class="nav-item" data-section="scanner">
+          <span class="nav-dot"></span> URL Scanner
+        </button>
+        <button class="nav-item" data-section="investigation">
+          <span class="nav-dot"></span> Investigation Center
+        </button>
+        <button class="nav-item" data-section="history">
+          <span class="nav-dot"></span> Scan History
+        </button>
+        <button class="nav-item" data-section="settings">
+          <span class="nav-dot"></span> Settings &amp; Privacy
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="status-pill" id="sidebarHealthBadge">
+          <span class="pulse-dot"></span>
+          <span id="sidebarHealthText">Checking status...</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <div class="main-area">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="openSidebarBtn" class="icon-btn mobile-only" aria-label="Open navigation">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
+            </svg>
+          </button>
+          <div>
+            <h1 id="pageTitle" class="page-title">Security Overview</h1>
+            <p id="pageSubtitle" class="page-subtitle">Real-time phishing classification &amp; threat intelligence telemetry</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <button id="refreshAllBtn" class="btn btn-primary btn-sm" type="button">Refresh</button>
+          <div class="user-menu-wrap" id="userMenuWrap">
+            <button id="userMenuTrigger" class="user-menu-trigger" type="button" aria-expanded="false" aria-haspopup="true">
+              <span id="topbarUserName" class="user-menu-name">Security Admin</span>
+              <span class="user-menu-chevron" aria-hidden="true">▾</span>
+              <span id="topbarUserAvatar" class="user-menu-avatar" aria-hidden="true">SA</span>
+            </button>
+            <div id="userMenuDropdown" class="user-menu-dropdown hidden" role="menu">
+              <button class="user-menu-item" type="button" data-usermenu="profile" role="menuitem">Profile</button>
+              <button class="user-menu-item" type="button" data-usermenu="settings" role="menuitem">Settings</button>
+              <button class="user-menu-item user-menu-signout" type="button" data-usermenu="signout" role="menuitem">Sign Out</button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Global Error Banner -->
+      <div id="globalAlert" class="global-alert hidden" role="alert">
+        <span id="globalAlertText"></span>
+        <div class="global-alert-actions">
+          <button id="dismissAlertBtn" class="icon-btn" type="button" aria-label="Dismiss">&times;</button>
+        </div>
+      </div>
+
+      <!-- Views Container -->
+      <main class="content">
+
+        <!-- A. OVERVIEW -->
+        <section id="section-overview" class="view active">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">Total Scans</div>
+              <div class="kpi-value" id="kpiTotal">0</div>
+              <div class="kpi-foot">Total analyzed URLs</div>
+            </div>
+            <div class="kpi-card kpi-safe">
+              <div class="kpi-label">Safe URLs</div>
+              <div class="kpi-value" id="kpiSafe">0</div>
+              <div class="kpi-foot">No threat identified</div>
+            </div>
+            <div class="kpi-card kpi-phishing">
+              <div class="kpi-label">Phishing Detections</div>
+              <div class="kpi-value" id="kpiPhishing">0</div>
+              <div class="kpi-foot">Confirmed threat detected</div>
+            </div>
+            <div class="kpi-card kpi-uncertain">
+              <div class="kpi-label">Uncertain / Warnings</div>
+              <div class="kpi-value" id="kpiUncertain">0</div>
+              <div class="kpi-foot">Requires caution or manual review</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Classification Distribution</h2>
+              <span class="badge badge-info" id="chartTotalLabel">0 scans</span>
+            </div>
+            <div id="chartContainer" class="chart-wrap">
+              <div class="empty-state">No scan records yet. Run a URL scan to populate telemetry.</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Recent Scan Activity</h2>
+              <button class="btn btn-outline btn-sm" data-goto="history" type="button">View Full History</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>URL</th>
+                    <th>Classification</th>
+                    <th>Decision</th>
+                    <th>Model</th>
+                    <th>Checked At</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="recentActivityBody">
+                  <tr><td colspan="6" class="empty-cell">No recent scans available.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- B. URL SCANNER -->
+        <section id="section-scanner" class="view">
+          <div class="scanner-stage">
+            <canvas id="scannerMatrix" class="scanner-matrix" aria-hidden="true"></canvas>
+            <div id="scannerParticles" class="scanner-particles" aria-hidden="true"></div>
+            <div class="scanner-neon-card">
+              <div class="scanner-shield" aria-hidden="true">🛡️</div>
+              <h2 class="scanner-title">Phishing URL Detector</h2>
+              <p class="scanner-subtitle">Analyze URL security risk</p>
+
+              <form id="scanForm" class="scanner-form" onsubmit="return false;" novalidate>
+                <input
+                  id="scanUrlInput"
+                  type="url"
+                  class="scanner-input"
+                  placeholder="Enter URL here..."
+                  aria-label="URL to scan"
+                  autocomplete="off"
+                  required
+                />
+                <button id="scanSubmitBtn" type="button" class="scanner-btn">
+                  <span id="scanBtnText">Scan URL</span>
+                </button>
+                <div id="scanValidationError" class="field-error hidden"></div>
+              </form>
+
+              <div id="scanLoading" class="scanner-loading hidden">
+                <div class="scanner-spinner"></div>
+                <div id="scanStatusText" class="scanner-status-text">Scanning URL security layers...</div>
+                <div class="scanner-progress-track">
+                  <div id="scanProgressBar" class="scanner-progress-bar"></div>
+                </div>
+              </div>
+
+              <div id="scanResultCard" class="scanner-result hidden">
+                <div id="scanResultBadge" class="scanner-result-headline">—</div>
+                <div class="result-url" id="scanResultUrl"></div>
+                <p class="result-message" id="scanResultMessage"></p>
+                <div id="scanConfidenceNote" class="callout callout-warn hidden"></div>
+
+                <div class="meta-kv-grid scanner-meta-grid">
+                  <div class="meta-kv"><span class="kv-k">Decision</span><span class="kv-v" id="scanResultDecision">—</span></div>
+                  <div class="meta-kv"><span class="kv-k">Model Version</span><span class="kv-v" id="scanResultModel">—</span></div>
+                  <div class="meta-kv"><span class="kv-k">Reason Codes</span><span class="kv-v" id="scanResultReasons">—</span></div>
+                  <div class="meta-kv"><span class="kv-k">Checked At</span><span class="kv-v" id="scanResultTime">—</span></div>
+                  <div class="meta-kv"><span class="kv-k">Request ID</span><span class="kv-v mono" id="scanResultReqId">—</span></div>
+                </div>
+
+                <div id="scanEvidenceBox" class="evidence-subbox hidden">
+                  <h3>Attached Threat Evidence</h3>
+                  <pre id="scanEvidenceJson" class="code-block"></pre>
+                </div>
+
+                <div class="scanner-result-actions">
+                  <button id="investigateScannedBtn" class="btn btn-outline btn-sm" type="button">
+                    Run Deep Investigation
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- D. INVESTIGATION CENTER -->
+        <section id="section-investigation" class="view">
+          <div class="scanner-stage investigation-stage">
+            <canvas id="invMatrix" class="scanner-matrix" aria-hidden="true"></canvas>
+            <div id="invParticles" class="scanner-particles" aria-hidden="true"></div>
+            <div class="scanner-neon-card investigation-neon-card">
+              <div class="scanner-shield" aria-hidden="true">🔍</div>
+              <h2 class="scanner-title">Threat Intelligence Investigation</h2>
+              <p class="scanner-subtitle">Inspect DNS, RDAP, TLS, IP/ASN, and threat feeds</p>
+
+              <form id="investigateForm" class="scanner-form" onsubmit="return false;" novalidate>
+                <input
+                  id="investigateUrlInput"
+                  type="url"
+                  class="scanner-input"
+                  placeholder="Enter URL to investigate..."
+                  aria-label="URL to investigate"
+                  autocomplete="off"
+                  required
+                />
+                <button id="investigateSubmitBtn" type="button" class="scanner-btn">
+                  <span>Investigate URL</span>
+                </button>
+                <div id="investigateValidationError" class="field-error hidden"></div>
+              </form>
+
+              <div class="scanner-result-actions investigation-export-actions">
+                <button id="exportJsonBtn" class="btn btn-outline btn-sm" type="button" disabled>Export JSON</button>
+                <button id="exportMdBtn" class="btn btn-outline btn-sm" type="button" disabled>Export Markdown</button>
+              </div>
+
+              <div id="investigateLoading" class="scanner-loading hidden">
+                <div class="scanner-spinner"></div>
+                <div class="scanner-status-text">Running SSRF-safe DNS, RDAP, TLS, IP/ASN, and Threat Intelligence lookups...</div>
+              </div>
+
+              <div id="investigationOutput" class="scanner-result hidden">
+                <div class="callout callout-info">
+                  <strong>Attribution &amp; Privacy Notice:</strong> The <em>Destination Server IP</em> identifies the hosting server, not necessarily an attacker's personal IP. <em>Approximate Server Location</em> is region-level only and does not identify any person's physical address.
+                </div>
+
+                <div class="kpi-grid">
+                  <div class="kpi-card">
+                    <div class="kpi-label">Destination Server IP</div>
+                    <div class="kpi-value sm mono" id="invDestIp">—</div>
+                    <div class="kpi-foot" id="invIpType">—</div>
+                  </div>
+                  <div class="kpi-card">
+                    <div class="kpi-label">ASN &amp; Hosting Provider</div>
+                    <div class="kpi-value sm" id="invAsn">—</div>
+                    <div class="kpi-foot" id="invAsnOrg">—</div>
+                  </div>
+                  <div class="kpi-card">
+                    <div class="kpi-label">Approximate Server Location</div>
+                    <div class="kpi-value sm" id="invLocation">—</div>
+                    <div class="kpi-foot">Region-level network estimate</div>
+                  </div>
+                  <div class="kpi-card">
+                    <div class="kpi-label">Investigation Status</div>
+                    <div class="kpi-value sm" id="invStatus">—</div>
+                    <div class="kpi-foot" id="invConfidence">Confidence: —</div>
+                  </div>
+                </div>
+
+                <div class="grid-3">
+                  <div class="card">
+                    <div class="card-header"><h3>DNS Records</h3></div>
+                    <pre id="invDnsBlock" class="code-block">Unavailable</pre>
+                  </div>
+                  <div class="card">
+                    <div class="card-header"><h3>RDAP Registration</h3></div>
+                    <pre id="invRdapBlock" class="code-block">Unavailable</pre>
+                  </div>
+                  <div class="card">
+                    <div class="card-header"><h3>TLS Certificate</h3></div>
+                    <pre id="invTlsBlock" class="code-block">Unavailable</pre>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <div class="card-header">
+                    <h3>Investigation Evidence Timeline</h3>
+                    <span class="badge badge-info mono" id="invReqIdBadge">—</span>
+                  </div>
+                  <div id="invTimeline" class="timeline"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- E. SCAN HISTORY -->
+        <section id="section-history" class="view">
+          <div class="card">
+            <div class="card-header">
+              <h2>Scan History</h2>
+              <button id="clearHistoryBtn" class="btn btn-danger btn-sm" type="button">Clear All History</button>
+            </div>
+
+            <div class="filter-bar">
+              <input id="historySearchInput" type="search" class="text-input" placeholder="Filter by URL..." />
+              <select id="historyFilterSelect" class="select-input" aria-label="Filter by classification">
+                <option value="all">All Classifications</option>
+                <option value="safe">Safe</option>
+                <option value="phishing">Phishing</option>
+                <option value="uncertain">Uncertain</option>
+                <option value="unavailable">Unavailable</option>
+              </select>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>URL</th>
+                    <th>Classification</th>
+                    <th>Decision</th>
+                    <th>Reason Codes</th>
+                    <th>Model</th>
+                    <th>Timestamp</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="historyTableBody">
+                  <tr><td colspan="7" class="empty-cell">Loading scan history...</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="pagination-bar">
+              <span id="historyPaginationInfo" class="muted">0 entries</span>
+              <div class="btn-group">
+                <button id="historyPrevBtn" class="btn btn-outline btn-sm" type="button" disabled>Previous</button>
+                <button id="historyNextBtn" class="btn btn-outline btn-sm" type="button" disabled>Next</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- F. PROFILE -->
+        <section id="section-profile" class="view">
+          <div class="vt-profile-top">
+            <div class="vt-avatar-col card vt-card" style="padding:20px;">
+              <div id="vtAvatarPreview" class="vt-avatar-circle" aria-hidden="true">SA</div>
+              <input id="avatarFileInput" type="file" accept="image/*" class="hidden" aria-label="Upload profile photo" />
+              <div class="settings-actions" style="justify-content:center; margin-top:6px;">
+                <button id="changeAvatarBtn" class="btn btn-outline btn-sm vt-accent-btn" type="button">Change photo</button>
+                <button id="removeAvatarBtn" class="btn btn-outline btn-sm" type="button">Remove</button>
+              </div>
+              <div style="text-align:center; margin-top:8px;">
+                <div id="profileCardFullName" class="profile-name">Security Admin</div>
+                <div id="profileCardHandle" class="muted small">@admin</div>
+                <div id="profileCardEmail" class="muted small" style="margin-top:4px;">admin@phishguard.local</div>
+                <span class="badge badge-info" style="margin-top:8px;">Administrator</span>
+              </div>
+            </div>
+
+            <div class="card vt-card">
+              <div class="card-header">
+                <h2>Profile Information</h2>
+                <button id="downloadProfileJsonBtn" class="vt-link-btn" type="button">Download your profile as JSON</button>
+              </div>
+              <div class="vt-profile-grid">
+                <div class="form-group">
+                  <label for="profileUsernameInput">Username</label>
+                  <input id="profileUsernameInput" type="text" class="text-input" placeholder="admin" maxlength="40" />
+                </div>
+                <div class="form-group">
+                  <label for="profileFirstNameInput">Name</label>
+                  <div class="vt-name-pair">
+                    <input id="profileFirstNameInput" type="text" class="text-input" placeholder="First name" maxlength="40" aria-label="First name" />
+                    <input id="profileLastNameInput" type="text" class="text-input" placeholder="Last name" maxlength="40" aria-label="Last name" />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="profileOrgInput">Organization / Team</label>
+                  <input id="profileOrgInput" type="text" class="text-input" placeholder="Security Operations" maxlength="80" />
+                </div>
+                <div class="form-group">
+                  <label for="profileBioInput">Role / Bio</label>
+                  <input id="profileBioInput" type="text" class="text-input" placeholder="Phishing & Threat Analyst" maxlength="120" />
+                </div>
+              </div>
+              <div class="vt-card-footer">
+                <span id="profileSavedMsg" class="small vt-feedback hidden">Profile saved</span>
+                <button class="btn btn-outline btn-sm" data-goto="settings" type="button">Account Settings</button>
+                <button id="saveProfileBtn" class="btn btn-outline btn-sm vt-accent-btn" type="button">Save profile info</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- G. SETTINGS & PRIVACY -->
+        <section id="section-settings" class="view">
+          <div class="vt-tabs" role="tablist" aria-label="Settings tabs">
+            <button class="vt-tab active" type="button" data-settings-tab="user-settings" role="tab" aria-selected="true">ACCOUNT &amp; SECURITY</button>
+            <button class="vt-tab" type="button" data-settings-tab="activity" role="tab" aria-selected="false">ACTIVITY</button>
+            <button class="vt-tab" type="button" data-settings-tab="privacy-prefs" role="tab" aria-selected="false">PRIVACY &amp; PREFERENCES</button>
+          </div>
+
+          <!-- Tab 1: ACCOUNT & SECURITY -->
+          <div id="settingsTab-user-settings" class="vt-tab-pane active">
+            <div class="grid-2">
+              <!-- Update email -->
+              <div class="card vt-card">
+                <div class="card-header"><h2>Update email</h2></div>
+                <div class="vt-inline-2">
+                  <input id="profileEmailInput" type="email" class="text-input" placeholder="admin@phishguard.local" aria-label="Email address" maxlength="100" />
+                  <input id="emailPasswordInput" type="password" class="text-input" placeholder="Enter your password" aria-label="Current password to confirm email" />
+                </div>
+                <div class="vt-card-footer">
+                  <span id="emailFeedbackMsg" class="small vt-feedback hidden"></span>
+                  <button id="updateEmailBtn" class="btn btn-outline btn-sm vt-accent-btn" type="button">Update email</button>
+                </div>
+              </div>
+
+              <!-- Update password -->
+              <div class="card vt-card">
+                <div class="card-header"><h2>Update password</h2></div>
+                <div class="vt-inline-3">
+                  <input id="oldPasswordInput" type="password" class="text-input" placeholder="Enter old password" aria-label="Old password" />
+                  <input id="newPasswordInput" type="password" class="text-input" placeholder="Enter a new password" aria-label="New password" />
+                  <input id="confirmPasswordInput" type="password" class="text-input" placeholder="Re-enter the new password" aria-label="Confirm new password" />
+                </div>
+                <div class="vt-card-footer">
+                  <span id="passwordFeedbackMsg" class="small vt-feedback hidden"></span>
+                  <button id="changePasswordBtn" class="btn btn-outline btn-sm vt-accent-btn" type="button">Change password</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Visibility and safety -->
+            <div class="card vt-card vt-section-gap">
+              <div class="card-header"><h2>Visibility and safety</h2></div>
+              <div class="vt-2fa-row">
+                <div>
+                  <div class="vt-2fa-title">
+                    Two-Factor authentication is <span id="twoFaStatusText" class="vt-status-inactive">inactive</span> for your account
+                  </div>
+                  <div class="muted small">
+                    Protect your account with an extra layer of security. Once configured, you'll be required to enter both your password and a verification code when signing in.
+                  </div>
+                </div>
+                <label class="vt-switch" aria-label="Toggle Two-Factor Authentication">
+                  <input id="twoFaToggle" type="checkbox" />
+                  <span class="vt-slider"></span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Danger zone -->
+            <div class="card vt-card vt-danger-card vt-section-gap">
+              <div class="card-header"><h2 class="vt-danger-title">Danger zone</h2></div>
+              <p class="muted small">
+                Click the following button to permanently clear your local account profile, preferences, and scan history. You will not be able to undo this operation once you confirm this action.
+              </p>
+              <div class="settings-actions">
+                <button id="deleteAccountBtn" class="btn btn-danger btn-sm" type="button">Delete account</button>
+                <span id="dangerFeedbackMsg" class="small vt-feedback hidden"></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Tab 2: ACTIVITY -->
+          <div id="settingsTab-activity" class="vt-tab-pane">
+            <div class="card vt-card">
+              <div class="card-header">
+                <h2>Recent Account &amp; Scan Activity</h2>
+                <button class="btn btn-outline btn-sm" data-goto="history" type="button">Open Full History</button>
+              </div>
+              <div id="settingsActivityList" class="empty-state">No recent activity recorded yet.</div>
+            </div>
+          </div>
+
+          <!-- Tab 3: PRIVACY & PREFERENCES -->
+          <div id="settingsTab-privacy-prefs" class="vt-tab-pane">
+            <div class="grid-2">
+              <div class="card">
+                <div class="card-header"><h2>Application Preferences</h2></div>
+                <div class="form-group">
+                  <label for="prefDefaultSection">Default Startup Page</label>
+                  <select id="prefDefaultSection" class="select-input">
+                    <option value="overview">Overview</option>
+                    <option value="scanner">URL Scanner</option>
+                    <option value="investigation">Investigation Center</option>
+                    <option value="history">Scan History</option>
+                  </select>
+                </div>
+                <div class="toggle-row">
+                  <div>
+                    <label for="autoRefreshToggle"><strong>Auto-refresh service status</strong></label>
+                    <div class="muted small">Periodically verify service availability</div>
+                  </div>
+                  <input id="autoRefreshToggle" type="checkbox" aria-label="Auto-refresh service status" checked />
+                </div>
+                <div class="toggle-row">
+                  <div>
+                    <label for="prefVisualEffects"><strong>Scanner visual effects</strong></label>
+                    <div class="muted small">Enable animated matrix and particle backgrounds</div>
+                  </div>
+                  <input id="prefVisualEffects" type="checkbox" aria-label="Scanner visual effects" checked />
+                </div>
+                <div class="toggle-row">
+                  <div>
+                    <label for="prefShowEvidence"><strong>Show detailed threat evidence</strong></label>
+                    <div class="muted small">Display technical evidence JSON in scan results</div>
+                  </div>
+                  <input id="prefShowEvidence" type="checkbox" aria-label="Show detailed threat evidence" checked />
+                </div>
+                <div class="toggle-row">
+                  <div>
+                    <label for="prefConfirmClear"><strong>Confirm before clearing history</strong></label>
+                    <div class="muted small">Ask for confirmation before deleting scan records</div>
+                  </div>
+                  <input id="prefConfirmClear" type="checkbox" aria-label="Confirm before clearing history" checked />
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <h2>Privacy &amp; Security Controls</h2>
+                  <span class="badge badge-safe">Protected</span>
+                </div>
+                <div class="toggle-row">
+                  <div>
+                    <label for="prefSaveHistory"><strong>Retain scan history</strong></label>
+                    <div class="muted small">Keep scanned URLs accessible in Scan History</div>
+                  </div>
+                  <input id="prefSaveHistory" type="checkbox" aria-label="Retain scan history" checked />
+                </div>
+                <ul class="clean-list">
+                  <li><strong>Minimal Data Collection:</strong> Only submitted URLs are analyzed. Passwords, form inputs, keystrokes, and screenshots are never collected.</li>
+                  <li><strong>SSRF &amp; Internal Network Guard:</strong> Automatically blocks private, loopback, and reserved IP ranges before outbound checks.</li>
+                  <li><strong>No TLS Interception:</strong> Never installs root certificates or decrypts private HTTPS traffic.</li>
+                </ul>
+                <div class="settings-actions">
+                  <button id="settingsClearHistoryBtn" class="btn btn-danger btn-sm" type="button">Clear Scan History</button>
+                  <button id="resetPrefsBtn" class="btn btn-outline btn-sm" type="button">Reset Preferences</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+  </div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

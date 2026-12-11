@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhishGuard AI</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <main class="card">
+    <header class="hdr">
+      <h1>PhishGuard AI</h1>
+      <span id="consent-badge" class="badge">Checking...</span>
+    </header>
+    <p id="current-url" class="url">Active tab unavailable</p>
+    <div id="result-box" class="result">Ready to scan via PhishGuard AI backend.</div>
+    <div class="actions">
+      <button id="scan-btn" class="primary">Scan Current Website</button>
+      <button id="pause-btn" class="secondary">Pause Protection</button>
+    </div>
+    <p class="note">API tokens are stored securely in iOS Keychain and never exposed to Safari JS.</p>
+  </main>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

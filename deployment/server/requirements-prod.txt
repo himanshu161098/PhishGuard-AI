@@ -1,0 +1,15 @@
+# ============================================================
+# PhishGuard AI — Production Server Dependencies
+# ============================================================
+# Install from project root:
+#   pip install -r deployment/server/requirements-prod.txt
+# ============================================================
+
+-r ../../backend/requirements.txt
+
+# ----- Production WSGI Servers -----
+gunicorn==23.0.0 ; platform_system != "Windows"
+waitress==3.0.2
+
+# ----- Shared Redis Storage (Rate Limiting & ThreatCache) -----
+redis==5.2.1
