@@ -71,6 +71,7 @@ THREAT_CACHE_REDIS_URL = _env("THREAT_CACHE_REDIS_URL", "")
 THREAT_CACHE_ALLOW_MEMORY_FALLBACK = _env_bool("THREAT_CACHE_ALLOW_MEMORY_FALLBACK", False)
 
 TRUST_PROXY_COUNT = _env_int("TRUST_PROXY_COUNT", 0)
+CORS_ALLOWED_ORIGINS = _env("CORS_ALLOWED_ORIGINS", "")
 ADMIN_USERNAME = _env("ADMIN_USERNAME")
 ADMIN_PASSWORD_HASH = _env("ADMIN_PASSWORD_HASH")
 
@@ -133,6 +134,25 @@ def validate_redis_url(uri: str, env_name: str, allow_memory_fallback: bool = Fa
     )
 
 
+def parse_production_cors_origins(raw_origins: str) -> list[str]:
+    """
+    Parse comma-separated HTTPS origins allowed in production.
+    Plaintext http:// origins are rejected for credentialed production CORS.
+    """
+    origins: list[str] = []
+    for item in (raw_origins or "").split(","):
+        origin = item.strip().rstrip("/")
+        if not origin:
+            continue
+        parsed = urlparse(origin)
+        if parsed.scheme.lower() != "https" or not parsed.netloc:
+            raise RuntimeError(
+                "Production startup blocked: CORS_ALLOWED_ORIGINS entries must use https://."
+            )
+        origins.append(origin)
+    return origins
+
+
 def validate_production_config(
     secret_key: str,
     api_auth_token: str,
@@ -140,13 +160,20 @@ def validate_production_config(
     allow_memory_fallback: bool = False,
     threat_cache_redis_url: str = "",
     allow_cache_memory_fallback: bool = False,
+    flask_debug: bool = False,
+    cors_allowed_origins: str = "",
 ) -> None:
     """
     Fail-fast validation for production deployments.
-    Rejects missing, weak (< 24 chars), or development placeholder secrets,
-    enforces rediss:// TLS on remote Redis endpoints, and requires Redis
-    unless explicit single-process fallback flags are set.
+    Rejects debug mode, missing/weak/placeholder secrets, plaintext remote
+    Redis URIs, non-HTTPS CORS origins, and missing Redis unless explicit
+    single-process fallback flags are set.
     """
+    if flask_debug:
+        raise RuntimeError(
+            "Production startup blocked: FLASK_DEBUG must be disabled (0/false) in production."
+        )
+
     sk = (secret_key or "").strip()
     tok = (api_auth_token or "").strip()
 
@@ -169,6 +196,7 @@ def validate_production_config(
         "THREAT_CACHE_REDIS_URL",
         allow_memory_fallback=allow_cache_memory_fallback,
     )
+    parse_production_cors_origins(cors_allowed_origins)
 
 
 # ── ML Model ─────────────────────────────────────────────────
@@ -221,7 +249,7 @@ def reload_settings(env_path: Optional[Path] = None, override_env: bool = True) 
     global SECRET_KEY, API_AUTH_TOKEN
     global RATE_LIMIT_DEFAULT, RATE_LIMIT_SCAN, RATE_LIMIT_STORAGE_URI, RATE_LIMIT_ALLOW_MEMORY_FALLBACK
     global THREAT_CACHE_REDIS_URL, THREAT_CACHE_ALLOW_MEMORY_FALLBACK
-    global TRUST_PROXY_COUNT, ADMIN_USERNAME, ADMIN_PASSWORD_HASH
+    global TRUST_PROXY_COUNT, CORS_ALLOWED_ORIGINS, ADMIN_USERNAME, ADMIN_PASSWORD_HASH
     global MODEL_PATH, MODEL_VERSION
     global GOOGLE_SAFE_BROWSING_API_KEY, VIRUSTOTAL_API_KEY, URLHAUS_ENABLED, URLHAUS_AUTH_KEY
     global DNS_LOOKUP_TIMEOUT, TLS_CONNECT_TIMEOUT, RDAP_LOOKUP_TIMEOUT, TI_EXTERNAL_TIMEOUT
@@ -246,6 +274,7 @@ def reload_settings(env_path: Optional[Path] = None, override_env: bool = True) 
     THREAT_CACHE_REDIS_URL = _env("THREAT_CACHE_REDIS_URL", "")
     THREAT_CACHE_ALLOW_MEMORY_FALLBACK = _env_bool("THREAT_CACHE_ALLOW_MEMORY_FALLBACK", False)
     TRUST_PROXY_COUNT = _env_int("TRUST_PROXY_COUNT", 0)
+    CORS_ALLOWED_ORIGINS = _env("CORS_ALLOWED_ORIGINS", "")
     ADMIN_USERNAME = _env("ADMIN_USERNAME")
     ADMIN_PASSWORD_HASH = _env("ADMIN_PASSWORD_HASH")
 

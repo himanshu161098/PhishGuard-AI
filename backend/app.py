@@ -28,6 +28,7 @@ from ml.prediction import PhishingModelPredictor
 from policy.policy_engine import PolicyEngine
 from services.history_store import HistoryStore
 from services.investigation import InvestigationService
+from services.logging_utils import configure_logging
 from services.threat_cache import ThreatCache
 
 
@@ -66,7 +67,10 @@ def create_app(test_config: Optional[dict[str, Any]] = None) -> Flask:
     )
     app.config["ADMIN_USERNAME"] = os.environ.get("ADMIN_USERNAME", settings.ADMIN_USERNAME)
     app.config["ADMIN_PASSWORD_HASH"] = os.environ.get("ADMIN_PASSWORD_HASH", settings.ADMIN_PASSWORD_HASH)
+    app.config["CORS_ALLOWED_ORIGINS"] = os.environ.get("CORS_ALLOWED_ORIGINS", settings.CORS_ALLOWED_ORIGINS)
     app.config["RATE_LIMIT_LOGIN"] = os.environ.get("RATE_LIMIT_LOGIN", "5/minute")
+    app.config["LOG_LEVEL"] = os.environ.get("LOG_LEVEL", settings.LOG_LEVEL)
+    app.config["LOG_FILE"] = os.environ.get("LOG_FILE", settings.LOG_FILE)
     app.config["MODEL_PATH"] = str(settings.MODELS_DIR / "phishing_rf_9_live.joblib")
     app.config["HISTORY_DB_PATH"] = str(settings.BASE_DIR / "phishguard.db")
     app.config["SCAN_HISTORY_ENABLED"] = settings.SCAN_HISTORY_ENABLED
@@ -77,6 +81,17 @@ def create_app(test_config: Optional[dict[str, Any]] = None) -> Flask:
         app.config.update(test_config)
 
     is_production = str(app.config.get("FLASK_ENV", "development")).lower() == "production"
+    if test_config and "FLASK_DEBUG" in test_config:
+        flask_debug = bool(test_config["FLASK_DEBUG"])
+    elif test_config and test_config.get("TESTING") and is_production:
+        flask_debug = False
+    elif "FLASK_DEBUG" in os.environ:
+        flask_debug = os.environ["FLASK_DEBUG"].strip().lower() in ("true", "1", "yes")
+    else:
+        flask_debug = bool(settings.FLASK_DEBUG)
+
+    app.config["FLASK_DEBUG"] = flask_debug
+    app.config["DEBUG"] = False if is_production else flask_debug
     app.config["SESSION_COOKIE_SECURE"] = is_production
     app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=8)
 
@@ -98,6 +113,8 @@ def create_app(test_config: Optional[dict[str, Any]] = None) -> Flask:
             x_prefix=0,
         )
 
+    configure_logging(app)
+
     if is_production:
         settings.validate_production_config(
             secret_key=str(app.config.get("SECRET_KEY", "")),
@@ -106,19 +123,23 @@ def create_app(test_config: Optional[dict[str, Any]] = None) -> Flask:
             allow_memory_fallback=bool(app.config.get("RATE_LIMIT_ALLOW_MEMORY_FALLBACK", False)),
             threat_cache_redis_url=str(app.config.get("THREAT_CACHE_REDIS_URL", "")),
             allow_cache_memory_fallback=bool(app.config.get("THREAT_CACHE_ALLOW_MEMORY_FALLBACK", False)),
+            flask_debug=flask_debug,
+            cors_allowed_origins=str(app.config.get("CORS_ALLOWED_ORIGINS", "")),
         )
+        cors_origins: list[str] = [
+            *settings.parse_production_cors_origins(str(app.config.get("CORS_ALLOWED_ORIGINS", ""))),
+            r"^(chrome|edge)-extension://.*$",
+        ]
+    else:
+        cors_origins = [
+            r"^http://(127\.0\.0\.1|localhost)(:\d+)?$",
+            r"^(chrome|edge)-extension://.*$",
+        ]
 
     CORS(
         app,
         supports_credentials=True,
-        resources={
-            r"/api/*": {
-                "origins": [
-                    r"^http://(127\.0\.0\.1|localhost)(:\d+)?$",
-                    r"^(chrome|edge)-extension://.*$",
-                ]
-            }
-        },
+        resources={r"/api/*": {"origins": cors_origins}},
     )
 
     limiter = Limiter(

@@ -1,0 +1,74 @@
+# ============================================================
+# PhishGuard AI — Controlled Staging Stack (Redis TLS + Gunicorn + Nginx)
+# ============================================================
+# Usage (from PhishGuard-AI root, with private .env and mounted TLS certs):
+#   docker compose -f deployment/server/docker-compose.staging.yml up -d
+# Verify multi-process Redis sharing before go-live:
+#   THREAT_CACHE_TEST_REDIS_URL="rediss://:..." pytest backend/tests/integration/test_redis_multiprocess.py
+# ============================================================
+
+services:
+  redis-staging:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: >
+      redis-server
+      --tls-port 6379
+      --port 0
+      --tls-cert-file /certs/redis.crt
+      --tls-key-file /certs/redis.key
+      --tls-ca-cert-file /certs/ca.crt
+      --requirepass "${REDIS_PASSWORD:?REDIS_PASSWORD must be set}"
+    volumes:
+      - ./certs/redis:/certs:ro
+      - redis_staging_data:/data
+    networks:
+      - phishguard_internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "--tls", "--cacert", "/certs/ca.crt", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  phishguard-api:
+    image: python:3.12-slim
+    working_dir: /app
+    restart: unless-stopped
+    env_file:
+      - ../../.env
+    environment:
+      FLASK_ENV: production
+      FLASK_DEBUG: "0"
+      TRUST_PROXY_COUNT: "1"
+    command: >
+      sh -c "pip install --no-cache-dir -r deployment/server/requirements-prod.txt &&
+      gunicorn --workers 4 --bind 0.0.0.0:8000 --graceful-timeout 30 deployment.server.wsgi:application"
+    volumes:
+      - ../../:/app
+    depends_on:
+      redis-staging:
+        condition: service_healthy
+    networks:
+      - phishguard_internal
+    # Intentionally NOT publishing port 8000 externally; Nginx reverse proxy is the only public ingress.
+
+  nginx-proxy:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx_phishguard.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs/nginx:/etc/letsencrypt/live/api.phishguard.example.com:ro
+    depends_on:
+      - phishguard-api
+    networks:
+      - phishguard_internal
+
+volumes:
+  redis_staging_data:
+
+networks:
+  phishguard_internal:
+    driver: bridge

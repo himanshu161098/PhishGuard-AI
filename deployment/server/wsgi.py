@@ -23,5 +23,6 @@ if str(BACKEND_DIR) not in sys.path:
 from app import create_app  # noqa: E402
 
 os.environ.setdefault("FLASK_ENV", "production")
+os.environ.setdefault("FLASK_DEBUG", "0")
 application = create_app()
 app = application
