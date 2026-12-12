@@ -60,6 +60,9 @@ def create_app(test_config: Optional[dict[str, Any]] = None) -> Flask:
         if "THREAT_CACHE_ALLOW_MEMORY_FALLBACK" in os.environ
         else settings.THREAT_CACHE_ALLOW_MEMORY_FALLBACK
     )
+    app.config["REDIS_SSL_CA_CERTS"] = os.environ.get(
+        "REDIS_SSL_CA_CERTS", settings.REDIS_SSL_CA_CERTS
+    )
     app.config["TRUST_PROXY_COUNT"] = (
         int(os.environ["TRUST_PROXY_COUNT"])
         if "TRUST_PROXY_COUNT" in os.environ
@@ -125,6 +128,7 @@ def create_app(test_config: Optional[dict[str, Any]] = None) -> Flask:
             allow_cache_memory_fallback=bool(app.config.get("THREAT_CACHE_ALLOW_MEMORY_FALLBACK", False)),
             flask_debug=flask_debug,
             cors_allowed_origins=str(app.config.get("CORS_ALLOWED_ORIGINS", "")),
+            redis_ssl_ca_certs=str(app.config.get("REDIS_SSL_CA_CERTS", "")),
         )
         cors_origins: list[str] = [
             *settings.parse_production_cors_origins(str(app.config.get("CORS_ALLOWED_ORIGINS", ""))),
@@ -142,12 +146,17 @@ def create_app(test_config: Optional[dict[str, Any]] = None) -> Flask:
         resources={r"/api/*": {"origins": cors_origins}},
     )
 
+    redis_ca_certs = str(app.config.get("REDIS_SSL_CA_CERTS") or "").strip()
+    rate_limit_uri = str(app.config.get("RATE_LIMIT_STORAGE_URI", "memory://"))
+    limiter_storage_options = settings.build_redis_tls_kwargs(rate_limit_uri, redis_ca_certs)
+
     limiter = Limiter(
         key_func=get_remote_address,
         app=app,
         default_limits=[app.config["RATE_LIMIT_DEFAULT"]],
         enabled=app.config.get("RATELIMIT_ENABLED", True),
-        storage_uri=app.config.get("RATE_LIMIT_STORAGE_URI", "memory://"),
+        storage_uri=rate_limit_uri,
+        storage_options=limiter_storage_options or None,
     )
 
     # Load ML predictor (degrade gracefully if missing or blocked by OS policy)
@@ -162,6 +171,7 @@ def create_app(test_config: Optional[dict[str, Any]] = None) -> Flask:
     threat_cache = ThreatCache(
         redis_url=redis_url,
         explicit_memory_fallback=(is_production and not redis_url and allow_cache_fallback),
+        ssl_ca_certs=redis_ca_certs,
     )
     history_store = HistoryStore(
         db_path=app.config["HISTORY_DB_PATH"],

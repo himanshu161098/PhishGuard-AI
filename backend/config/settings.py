@@ -69,6 +69,7 @@ RATE_LIMIT_STORAGE_URI = _env("RATE_LIMIT_STORAGE_URI", "memory://")
 RATE_LIMIT_ALLOW_MEMORY_FALLBACK = _env_bool("RATE_LIMIT_ALLOW_MEMORY_FALLBACK", False)
 THREAT_CACHE_REDIS_URL = _env("THREAT_CACHE_REDIS_URL", "")
 THREAT_CACHE_ALLOW_MEMORY_FALLBACK = _env_bool("THREAT_CACHE_ALLOW_MEMORY_FALLBACK", False)
+REDIS_SSL_CA_CERTS = _env("REDIS_SSL_CA_CERTS", "")
 
 TRUST_PROXY_COUNT = _env_int("TRUST_PROXY_COUNT", 0)
 CORS_ALLOWED_ORIGINS = _env("CORS_ALLOWED_ORIGINS", "")
@@ -153,6 +154,55 @@ def parse_production_cors_origins(raw_origins: str) -> list[str]:
     return origins
 
 
+def validate_redis_ca_cert_file(ca_path: str) -> str:
+    """
+    Validate an optional custom PEM CA bundle path for ``rediss://`` TLS.
+    Returns the normalized path (or ``""`` when unset) and raises RuntimeError
+    if a configured path does not exist, is unreadable, or lacks a PEM cert.
+    """
+    cleaned = (ca_path or "").strip()
+    if not cleaned:
+        return ""
+
+    p = Path(cleaned)
+    if not p.is_file():
+        raise RuntimeError(
+            f"Production startup blocked: REDIS_SSL_CA_CERTS path does not exist or is not a file: {cleaned}"
+        )
+    if not os.access(p, os.R_OK):
+        raise RuntimeError(
+            f"Production startup blocked: REDIS_SSL_CA_CERTS file is not readable: {cleaned}"
+        )
+    try:
+        content = p.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        raise RuntimeError(
+            f"Production startup blocked: unable to read REDIS_SSL_CA_CERTS file ({type(exc).__name__})."
+        ) from exc
+
+    if "-----BEGIN CERTIFICATE-----" not in content:
+        raise RuntimeError(
+            f"Production startup blocked: REDIS_SSL_CA_CERTS does not contain a PEM certificate: {cleaned}"
+        )
+    return cleaned
+
+
+def build_redis_tls_kwargs(uri: str, ssl_ca_certs: str = "") -> dict[str, str]:
+    """
+    Build explicit TLS keyword arguments for ``redis-py`` / ``limits`` when
+    connecting via ``rediss://``. Certificate verification always remains required.
+    """
+    cleaned_uri = (uri or "").strip().lower()
+    if not cleaned_uri.startswith("rediss://"):
+        return {}
+
+    kwargs: dict[str, str] = {"ssl_cert_reqs": "required"}
+    cleaned_ca = (ssl_ca_certs or "").strip()
+    if cleaned_ca:
+        kwargs["ssl_ca_certs"] = cleaned_ca
+    return kwargs
+
+
 def validate_production_config(
     secret_key: str,
     api_auth_token: str,
@@ -162,12 +212,13 @@ def validate_production_config(
     allow_cache_memory_fallback: bool = False,
     flask_debug: bool = False,
     cors_allowed_origins: str = "",
+    redis_ssl_ca_certs: str = "",
 ) -> None:
     """
     Fail-fast validation for production deployments.
     Rejects debug mode, missing/weak/placeholder secrets, plaintext remote
-    Redis URIs, non-HTTPS CORS origins, and missing Redis unless explicit
-    single-process fallback flags are set.
+    Redis URIs, non-HTTPS CORS origins, invalid Redis CA paths, and missing
+    Redis unless explicit single-process fallback flags are set.
     """
     if flask_debug:
         raise RuntimeError(
@@ -196,6 +247,7 @@ def validate_production_config(
         "THREAT_CACHE_REDIS_URL",
         allow_memory_fallback=allow_cache_memory_fallback,
     )
+    validate_redis_ca_cert_file(redis_ssl_ca_certs)
     parse_production_cors_origins(cors_allowed_origins)
 
 
@@ -248,7 +300,7 @@ def reload_settings(env_path: Optional[Path] = None, override_env: bool = True) 
     global FLASK_ENV, FLASK_DEBUG, FLASK_HOST, FLASK_PORT
     global SECRET_KEY, API_AUTH_TOKEN
     global RATE_LIMIT_DEFAULT, RATE_LIMIT_SCAN, RATE_LIMIT_STORAGE_URI, RATE_LIMIT_ALLOW_MEMORY_FALLBACK
-    global THREAT_CACHE_REDIS_URL, THREAT_CACHE_ALLOW_MEMORY_FALLBACK
+    global THREAT_CACHE_REDIS_URL, THREAT_CACHE_ALLOW_MEMORY_FALLBACK, REDIS_SSL_CA_CERTS
     global TRUST_PROXY_COUNT, CORS_ALLOWED_ORIGINS, ADMIN_USERNAME, ADMIN_PASSWORD_HASH
     global MODEL_PATH, MODEL_VERSION
     global GOOGLE_SAFE_BROWSING_API_KEY, VIRUSTOTAL_API_KEY, URLHAUS_ENABLED, URLHAUS_AUTH_KEY
@@ -273,6 +325,7 @@ def reload_settings(env_path: Optional[Path] = None, override_env: bool = True) 
     RATE_LIMIT_ALLOW_MEMORY_FALLBACK = _env_bool("RATE_LIMIT_ALLOW_MEMORY_FALLBACK", False)
     THREAT_CACHE_REDIS_URL = _env("THREAT_CACHE_REDIS_URL", "")
     THREAT_CACHE_ALLOW_MEMORY_FALLBACK = _env_bool("THREAT_CACHE_ALLOW_MEMORY_FALLBACK", False)
+    REDIS_SSL_CA_CERTS = _env("REDIS_SSL_CA_CERTS", "")
     TRUST_PROXY_COUNT = _env_int("TRUST_PROXY_COUNT", 0)
     CORS_ALLOWED_ORIGINS = _env("CORS_ALLOWED_ORIGINS", "")
     ADMIN_USERNAME = _env("ADMIN_USERNAME")

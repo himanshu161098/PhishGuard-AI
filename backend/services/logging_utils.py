@@ -24,6 +24,7 @@ SENSITIVE_ENV_VARS = (
     "VIRUSTOTAL_API_KEY",
     "URLHAUS_AUTH_KEY",
     "ADMIN_PASSWORD_HASH",
+    "REDIS_PASSWORD",
 )
 
 _BEARER_RE = re.compile(r"(Bearer\s+)[A-Za-z0-9._\-]{8,}", re.IGNORECASE)

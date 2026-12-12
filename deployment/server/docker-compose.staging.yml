@@ -1,10 +1,20 @@
 # ============================================================
 # PhishGuard AI — Controlled Staging Stack (Redis TLS + Gunicorn + Nginx)
 # ============================================================
-# Usage (from PhishGuard-AI root, with private .env and mounted TLS certs):
+# Prerequisites on Linux staging host (before starting):
+#   1. Create private .env at repo root (set FLASK_ENV=production, REDIS_PASSWORD, etc.).
+#   2. Provision Redis TLS files under deployment/server/certs/redis/ (ca.crt, redis.crt, redis.key)
+#      and Nginx TLS files under deployment/server/certs/nginx/ (fullchain.pem, privkey.pem).
+#      ca.crt must already exist as a regular readable file before `docker compose up -d`.
+#   3. Run preflight:
+#      python deployment/server/preflight_check.py --verify-tls-files
+# Usage (from PhishGuard-AI root):
 #   docker compose -f deployment/server/docker-compose.staging.yml up -d
-# Verify multi-process Redis sharing before go-live:
-#   THREAT_CACHE_TEST_REDIS_URL="rediss://:..." pytest backend/tests/integration/test_redis_multiprocess.py
+# Verify multi-process Redis sharing inside the API container (isolated test DB /15):
+#   docker compose -f deployment/server/docker-compose.staging.yml exec \
+#     -e PHISHGUARD_REAL_REDIS_URL="rediss://:${REDIS_PASSWORD}@redis-staging:6379/15" \
+#     -e REDIS_SSL_CA_CERTS="/certs/redis-ca.crt" \
+#     phishguard-api python -m pytest backend/tests/integration/test_redis_multiprocess.py -v
 # ============================================================
 
 services:
@@ -19,6 +29,8 @@ services:
       --tls-key-file /certs/redis.key
       --tls-ca-cert-file /certs/ca.crt
       --requirepass "${REDIS_PASSWORD:?REDIS_PASSWORD must be set}"
+    expose:
+      - "6379"
     volumes:
       - ./certs/redis:/certs:ro
       - redis_staging_data:/data
@@ -29,6 +41,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    # Intentionally NOT publishing port 6379 externally; reachable only over phishguard_internal.
 
   phishguard-api:
     image: python:3.12-slim
@@ -40,16 +53,27 @@ services:
       FLASK_ENV: production
       FLASK_DEBUG: "0"
       TRUST_PROXY_COUNT: "1"
+      REDIS_SSL_CA_CERTS: ${REDIS_SSL_CA_CERTS:-/certs/redis-ca.crt}
     command: >
       sh -c "pip install --no-cache-dir -r deployment/server/requirements-prod.txt &&
       gunicorn --workers 4 --bind 0.0.0.0:8000 --graceful-timeout 30 deployment.server.wsgi:application"
+    expose:
+      - "8000"
     volumes:
       - ../../:/app
+      # Least privilege: mount ONLY the public CA cert (never redis.key) into the API container.
+      - ./certs/redis/ca.crt:/certs/redis-ca.crt:ro
     depends_on:
       redis-staging:
         condition: service_healthy
     networks:
       - phishguard_internal
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3).read()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
     # Intentionally NOT publishing port 8000 externally; Nginx reverse proxy is the only public ingress.
 
   nginx-proxy:
@@ -59,10 +83,11 @@ services:
       - "80:80"
       - "443:443"
     volumes:
-      - ./nginx_phishguard.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx_phishguard.docker.conf:/etc/nginx/conf.d/default.conf:ro
       - ./certs/nginx:/etc/letsencrypt/live/api.phishguard.example.com:ro
     depends_on:
-      - phishguard-api
+      phishguard-api:
+        condition: service_healthy
     networks:
       - phishguard_internal
 

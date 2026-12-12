@@ -23,6 +23,8 @@ import time
 from typing import Any, Optional
 from urllib.parse import urlparse
 
+from config.settings import build_redis_tls_kwargs, validate_redis_ca_cert_file
+
 
 KEY_PREFIX = "pg:tc:"
 
@@ -47,6 +49,7 @@ class ThreatCache:
         redis_url: Optional[str] = None,
         redis_client: Any = None,
         explicit_memory_fallback: bool = False,
+        ssl_ca_certs: Optional[str] = None,
     ) -> None:
         self._default_ttl = default_ttl_seconds
         self._entries: dict[str, ThreatCacheEntry] = {}
@@ -55,6 +58,8 @@ class ThreatCache:
         self._redis_configured = bool(redis_client is not None or (redis_url and redis_url.strip()))
         self._redis_degraded = False
         self._explicit_memory_fallback = bool(explicit_memory_fallback)
+        self._ssl_ca_certs = (ssl_ca_certs or "").strip()
+        self._redis_connect_kwargs: dict[str, Any] = {}
 
         if redis_client is not None:
             try:
@@ -64,15 +69,25 @@ class ThreatCache:
                 logging.warning("ThreatCache Redis client unavailable (%s); using local fallback.", type(exc).__name__)
                 self._redis_degraded = True
         elif redis_url and redis_url.strip().startswith(("redis://", "rediss://")):
+            cleaned_url = redis_url.strip()
             try:
+                validated_ca = (
+                    validate_redis_ca_cert_file(self._ssl_ca_certs)
+                    if cleaned_url.lower().startswith("rediss://") and self._ssl_ca_certs
+                    else ""
+                )
+                tls_kwargs = build_redis_tls_kwargs(cleaned_url, validated_ca)
+                connect_kwargs: dict[str, Any] = {
+                    "decode_responses": True,
+                    "socket_connect_timeout": 2,
+                    "socket_timeout": 2,
+                    **tls_kwargs,
+                }
+                self._redis_connect_kwargs = dict(connect_kwargs)
+
                 import redis  # type: ignore
 
-                client = redis.Redis.from_url(
-                    redis_url.strip(),
-                    decode_responses=True,
-                    socket_connect_timeout=2,
-                    socket_timeout=2,
-                )
+                client = redis.Redis.from_url(cleaned_url, **connect_kwargs)
                 client.ping()
                 self._redis = client
             except Exception as exc:

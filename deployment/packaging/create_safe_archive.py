@@ -41,6 +41,7 @@ EXCLUDED_EXACT_NAMES = {
 
 EXCLUDED_EXTENSIONS = {
     ".pem",
+    ".crt",
     ".key",
     ".p12",
     ".pfx",

@@ -83,9 +83,11 @@ ios/Pods/
 
 # ----- Certificates & Private Keys -----
 *.pem
+*.crt
 *.key
 *.p12
 *.pfx
+deployment/server/certs/
 
 # ----- Databases & Archives -----
 *.db
